@@ -73,3 +73,18 @@ kubectl get pods -o wide
 Paste the five consumer log lines and `kubectl get pods -o wide` into the D1 appendix.
 
 AI assisted with documentation, Dockerfiles, Kubernetes manifests, the D1 printer script, and preparation of the five-trip demo sample.
+
+
+## M2 replay on the shared cluster
+
+Run these commands from the repository root. The `cityflow` namespace needs `cityflow-kafka-auth` for Kafka and `ocir-secret` for the private image. The Job uses the five real trips in the D1 image and mounts the repository replayer. Each pod uses its name as the `run_id` and writes `sent_at` in Unix seconds.
+
+```bash
+kubectl -n cityflow apply -f k8s/config.yaml
+kubectl -n cityflow create configmap cityflow-replayer-code --from-file=replayer.py=replayer/replayer.py --dry-run=client -o yaml | kubectl apply -f -
+job=$(kubectl create -f k8s/m2-replayer.yaml -o name)
+kubectl -n cityflow wait --for=condition=complete "$job" --timeout=180s
+kubectl -n cityflow get pods -l "job-name=${job##*/}"
+```
+
+Use the pod name to find this run in the processor logs and check its counts in Redis. ChatGPT helped prepare the M2 deployment YAML, verify the Terraform state backup and document the run.
