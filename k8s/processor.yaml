@@ -1,0 +1,43 @@
+# Zone processor: 2 replicas in one Kafka consumer group on the trips topic.
+# Needs the cityflow namespace (kubectl create namespace cityflow) and, in it:
+# ConfigMap cityflow-kafka (TOPIC), Secret cityflow-kafka-auth,
+# Service redis, and ocir-secret for the private image.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zone-processor-config
+  namespace: cityflow
+data:
+  KAFKA_GROUP: zone-processor   # same group in every replica, so partitions are split
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  DEDUP_TTL: "86400"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zone-processor
+  namespace: cityflow
+  labels: {app: zone-processor}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: zone-processor}
+  template:
+    metadata:
+      labels: {app: zone-processor}
+    spec:
+      imagePullSecrets:
+        - name: ocir-secret
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: zone-processor
+          image: ord.ocir.io/axfjmzzptl5d/4218-team6/processor:d2
+          imagePullPolicy: Always   # pick up a rebuilt :d2 on every restart
+          envFrom:
+            - configMapRef: { name: cityflow-kafka }          # TOPIC
+            - configMapRef: { name: zone-processor-config }   # KAFKA_GROUP, REDIS_*, DEDUP_TTL
+            - secretRef: { name: cityflow-kafka-auth }        # BOOTSTRAP, KAFKA_USER, KAFKA_PASS
+          resources:
+            requests: { cpu: 200m, memory: 128Mi }   # the HPA will scale on % of this CPU request
+            limits: { cpu: 500m, memory: 256Mi }
