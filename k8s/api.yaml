@@ -1,0 +1,55 @@
+# CityFlow API | Group 6
+apiVersion: v1
+kind: Service
+metadata:
+  name: cityflow-api
+  namespace: cityflow
+  labels: { app: cityflow-api, team: group6 }
+spec:
+  type: ClusterIP
+  selector: { app: cityflow-api }
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cityflow-api
+  namespace: cityflow
+data:
+  REDIS_URL: redis://redis:6379/0
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cityflow-api
+  namespace: cityflow
+  labels: { app: cityflow-api, team: group6 }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: cityflow-api }
+  template:
+    metadata:
+      labels: { app: cityflow-api, team: group6 }
+    spec:
+      imagePullSecrets:
+        - name: ocir-secret
+      containers:
+        - name: api
+          image: ord.ocir.io/axfjmzzptl5d/4218-team6/api:v2
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef: { name: cityflow-api }
+            - secretRef: { name: cityflow-api-auth, optional: true }
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+          # Check that the API can read from Redis.
+          readinessProbe:
+            httpGet: { path: /zones/live, port: http }
+            timeoutSeconds: 3
