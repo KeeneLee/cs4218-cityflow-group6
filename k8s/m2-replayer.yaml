@@ -1,0 +1,32 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: cityflow-replay-m2-
+  namespace: cityflow
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      imagePullSecrets:
+        - name: ocir-secret
+      containers:
+        - name: replayer
+          image: ord.ocir.io/axfjmzzptl5d/4218-team6/replayer@sha256:6bd0590b09636ed64082773722d9b03b153f9ba80226e84ee4e20623aa87b42c
+          imagePullPolicy: Always
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              sed -E 's/("run_id" *: *)"[^"]*"/\1"'"$HOSTNAME"'"/' /data/trips.tsv > /tmp/trips.tsv
+              exec python -u /scripts/replayer.py /tmp/trips.tsv
+          envFrom:
+            - configMapRef: { name: cityflow-kafka }
+            - secretRef: { name: cityflow-kafka-auth }
+          volumeMounts:
+            - { name: script, mountPath: /scripts, readOnly: true }
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+      volumes:
+        - name: script
+          configMap: { name: cityflow-replayer-code }
