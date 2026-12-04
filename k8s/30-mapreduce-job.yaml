@@ -1,0 +1,40 @@
+# CityFlow MapReduce job (R6). Runs once, uploads the hourly report, and stops.
+# The Secret cityflow-mapreduce-pars is made from the command line (see mapreduce/RUNBOOK.md). Never commit it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cityflow-mapreduce-config
+  namespace: cityflow
+data:
+  DATE: "2025-01-08"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cityflow-mapreduce
+  namespace: cityflow
+spec:
+  backoffLimit: 1
+  template:
+    metadata:
+      labels:
+        app: cityflow-mapreduce
+    spec:
+      restartPolicy: Never
+      imagePullSecrets:
+        - name: ocir-secret
+      containers:
+        - name: mapreduce
+          image: ord.ocir.io/axfjmzzptl5d/4218-team6/mapreduce:d2
+          envFrom:
+            - configMapRef:
+                name: cityflow-mapreduce-config
+            - secretRef:
+                name: cityflow-mapreduce-pars
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+            limits:
+              cpu: "2"
+              memory: 3Gi
