@@ -1,0 +1,50 @@
+# CPU autoscaler for the zone processor (R4, used in E2).
+#
+# AI-assisted boilerplate (Claude): list it in the report's AI disclosure.
+#
+#   kubectl apply -f k8s/processor-hpa.yaml
+#   kubectl -n cityflow get hpa zone-processor -w
+#
+# Needs metrics-server (check with: kubectl top pods -n cityflow).
+# Utilization is measured against the processor's CPU *request* (200m in
+# processor.yaml), so 60% means the pods average about 120m of CPU.
+#
+# While this HPA exists it owns the replica count. Do not re-apply
+# k8s/processor.yaml during an HPA run: its "replicas: 2" would reset the
+# Deployment until the HPA changes it back. For fixed-pod runs, delete the HPA
+# first (experiments/run_experiment.sh does this for you).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: zone-processor
+  namespace: cityflow
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: zone-processor
+  minReplicas: 1
+  # trips has 6 partitions, and Kafka gives each partition to at most one
+  # consumer in a group, so a 7th processor pod would sit idle.
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+  behavior:
+    # Scale-up keeps the Kubernetes defaults: no stabilization window, and
+    # every 15 s it may add up to 100% of the current pods or 4 pods,
+    # whichever is more.
+    scaleDown:
+      # The default is 300 s. A shorter window lets the scale-down show up in
+      # the E2 replicas-over-time plot without very long runs.
+      stabilizationWindowSeconds: 120
+      policies:
+        # Remove one pod at a time. Every change in group membership triggers
+        # a rebalance that pauses consumption, so fewer, smaller steps.
+        - type: Pods
+          value: 1
+          periodSeconds: 30

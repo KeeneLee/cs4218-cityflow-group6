@@ -1,0 +1,53 @@
+# Lag sampler: prints the zone-processor group's lag on the trips topic every
+# 2 s, for E1 and E2 (experiments/lag_sampler.py).
+#
+# AI-assisted boilerplate (Claude): list it in the report's AI disclosure.
+#
+# It reuses the processor image, which already has Python, confluent-kafka and
+# the CA certificates, and loads the script from a ConfigMap the same way the
+# M2 replay Job does:
+#   kubectl -n cityflow create configmap cityflow-lag-sampler-code --from-file=experiments/lag_sampler.py
+#   kubectl apply -f k8s/lag-sampler.yaml
+#   kubectl -n cityflow logs -f deploy/lag-sampler
+# After editing the script:
+#   kubectl -n cityflow create configmap cityflow-lag-sampler-code --from-file=experiments/lag_sampler.py --dry-run=client -o yaml | kubectl apply -f -
+#   kubectl -n cityflow rollout restart deploy/lag-sampler
+#
+# The label is app: lag-sampler, not zone-processor, so the processor's HPA
+# and the run script never count this pod.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lag-sampler
+  namespace: cityflow
+  labels: {app: lag-sampler}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: lag-sampler}
+  template:
+    metadata:
+      labels: {app: lag-sampler}
+    spec:
+      imagePullSecrets:
+        - name: ocir-secret
+      containers:
+        - name: lag-sampler
+          image: ord.ocir.io/axfjmzzptl5d/4218-team6/processor:d2
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-u", "/scripts/lag_sampler.py"]
+          env:
+            - name: SAMPLE_SECONDS
+              value: "2"
+          envFrom:
+            - configMapRef: { name: cityflow-kafka }          # TOPIC
+            - configMapRef: { name: zone-processor-config }   # KAFKA_GROUP
+            - secretRef: { name: cityflow-kafka-auth }        # BOOTSTRAP, KAFKA_USER, KAFKA_PASS
+          volumeMounts:
+            - { name: script, mountPath: /scripts, readOnly: true }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+      volumes:
+        - name: script
+          configMap: { name: cityflow-lag-sampler-code }
