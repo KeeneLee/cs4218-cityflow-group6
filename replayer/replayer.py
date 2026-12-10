@@ -62,5 +62,6 @@ for i, row in enumerate(records):
         time.sleep(delay)
     recepit["sent_at"] = time.time()
     producer.produce(topic, key=str(uparea), value=json.dumps(recepit))
+    producer.poll(0)
 
 producer.flush()
