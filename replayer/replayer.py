@@ -1,24 +1,34 @@
 import json
 import os
-import sys
 import time
-
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+from pyarrow.parquet import read_table
 from confluent_kafka import Producer
 
-# define a helper method to read file
-def load_trips(filename):
-    # each line starts with the pickup zone, followed by a tab and the trip JSON
-    records = []
-    with open(filename, encoding="utf-8") as source:
-        for line in source:
-            key, value = line.rstrip("\n").split("\t", 1)
-            records.append((key, json.loads(value)))
-    return records
-
-# Get the topic
+# replay settings
 topic = os.environ["TOPIC"]
+day = os.environ["DATE"]
+rate = int(os.environ["EVENTS_PER_SECOND"])
+run_id = os.environ["HOSTNAME"]
+new_york = ZoneInfo("America/New_York")
 
-records = load_trips(sys.argv[1])
+# read one pickup day
+urllib.request.urlretrieve(os.environ["INPUT_PAR_URL"], "/tmp/trips.parquet")
+start = datetime.fromisoformat(day)
+end = start + timedelta(days=1)
+trips = read_table(
+    "/tmp/trips.parquet",
+    columns=["tpep_pickup_datetime", "PULocationID", "DOLocationID", "fare_amount"],
+    filters=[
+        ("tpep_pickup_datetime", ">=", start),
+        ("tpep_pickup_datetime", "<", end),
+        ("fare_amount", ">=", 0),
+    ],
+)
+trips = trips.filter(trips["PULocationID"].is_valid())
+records = trips.sort_by("tpep_pickup_datetime").to_pylist()
 
 # connect to OCI Streaming
 producer = Producer({
@@ -32,10 +42,25 @@ producer = Producer({
     "acks": "all",
 })
 
-# send trips
-for uparea, recepit in records:
-    # record send time
-    recepit["sent_at"] = time.time()
-    producer.produce(topic, key=uparea, value=json.dumps(recepit))
+# replay in pickup order
+started = time.monotonic()
+for i, row in enumerate(records):
+    uparea = row["PULocationID"]
+    pickup = row["tpep_pickup_datetime"].replace(tzinfo=new_york)
+    recepit = {
+        "run_id": run_id,
+        "event_id": f"{day}-{i}",
+        "pickup_ts": pickup.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "pickup_zone": uparea,
+        "dropoff_zone": row["DOLocationID"],
+        "fare_cents": round(row["fare_amount"] * 100),
+    }
 
-producer.flush(30)
+    # wait for the next send time
+    delay = started + i / rate - time.monotonic()
+    if delay > 0:
+        time.sleep(delay)
+    recepit["sent_at"] = time.time()
+    producer.produce(topic, key=str(uparea), value=json.dumps(recepit))
+
+producer.flush()

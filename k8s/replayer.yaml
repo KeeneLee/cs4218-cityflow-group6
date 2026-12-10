@@ -1,8 +1,8 @@
-# Send the prepared trips once.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: cityflow-replay
+  generateName: cityflow-replay-
+  namespace: cityflow
 spec:
   backoffLimit: 0
   template:
@@ -15,10 +15,19 @@ spec:
         - name: ocir-secret
       containers:
         - name: replayer
-          image: cityflow-replayer:local
+          image: ord.ocir.io/axfjmzzptl5d/4218-team6/replayer:final
+          imagePullPolicy: Always
+          env:
+            - name: DATE
+              value: "2025-01-08"
+            - name: EVENTS_PER_SECOND
+              value: "200"
+            - name: INPUT_PAR_URL
+              valueFrom:
+                secretKeyRef: { name: cityflow-mapreduce-pars, key: INPUT_PAR_URL }
           envFrom:
             - configMapRef: { name: cityflow-kafka }
             - secretRef: { name: cityflow-kafka-auth }
           resources:
-            requests: { cpu: 100m, memory: 64Mi }
-            limits: { cpu: 500m, memory: 128Mi }
+            requests: { cpu: 250m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
