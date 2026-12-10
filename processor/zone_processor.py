@@ -24,7 +24,7 @@ import time
 from datetime import datetime, timezone
 
 import redis
-from confluent_kafka import Consumer
+from confluent_kafka import Consumer, KafkaException
 
 POD = os.environ.get("HOSTNAME", "local")  # Kubernetes sets HOSTNAME to the pod name
 
@@ -137,52 +137,53 @@ def main():
     print(f"[{POD}] started: topic={topic} group={group}", flush=True)
 
     while running:
-        msg = consumer.poll(1.0)  # wait up to 1 s for the next event
-        if msg is None:
-            continue  # nothing arrived in that second
-        if msg.error():
-            print(f"[{POD}] kafka error: {msg.error()}", flush=True)
-            continue
+        done = False
+        for msg in consumer.consume(num_messages=1000, timeout=0.1):
+            if msg.error():
+                print(f"[{POD}] kafka error: {msg.error()}", flush=True)
+                continue
 
-        # ==================== CORE LOGIC (Tyler Nguyen) ====================
-        # Parse the event.
-        try:
-            event = json.loads(msg.value().decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            # A message that can never be parsed would crash the pod on every
-            # restart. Log it and commit past it instead.
+            done = True
+
+            # ==================== CORE LOGIC (Tyler Nguyen) ====================
+            # Parse the event.
+            try:
+                event = json.loads(msg.value().decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                # A message that can never be parsed would crash the pod on every
+                # restart. Log it and commit past it instead.
+                print(json.dumps({
+                    "pod": POD,
+                    "partition": msg.partition(),
+                    "offset": msg.offset(),
+                    "error": f"bad message skipped: {exc}",
+                }), flush=True)
+                continue
+            # ======================== END CORE LOGIC ===========================
+
+            window, wait_ms, duplicate = handle_event(event)
+
+            # ==================== CORE LOGIC (Tyler Nguyen) ====================
+            # One JSON log line per event (for E1's p50/p95/p99).
             print(json.dumps({
                 "pod": POD,
                 "partition": msg.partition(),
                 "offset": msg.offset(),
-                "error": f"bad message skipped: {exc}",
+                "run_id": event.get("run_id"),
+                "event_id": event.get("event_id"),
+                "zone": event["pickup_zone"],
+                "window": window,
+                "sent_at": event["sent_at"],
+                "wait_ms": round(wait_ms, 3),
+                "duplicate": duplicate,
             }), flush=True)
-            consumer.commit(message=msg, asynchronous=False)
-            continue
-        # ======================== END CORE LOGIC ===========================
+            # ======================== END CORE LOGIC ===========================
 
-        window, wait_ms, duplicate = handle_event(event)
-
-        # ==================== CORE LOGIC (Tyler Nguyen) ====================
-        # One JSON log line per event (for E1's p50/p95/p99).
-        print(json.dumps({
-            "pod": POD,
-            "partition": msg.partition(),
-            "offset": msg.offset(),
-            "run_id": event.get("run_id"),
-            "event_id": event.get("event_id"),
-            "zone": event["pickup_zone"],
-            "window": window,
-            "sent_at": event["sent_at"],
-            "wait_ms": round(wait_ms, 3),
-            "duplicate": duplicate,
-        }), flush=True)
-
-        # Commit only now that Redis has the update. If the pod dies before
-        # this line, Kafka re-sends the event (at-least-once) and the marker
-        # stops it being counted twice.
-        consumer.commit(message=msg, asynchronous=False)
-        # ======================== END CORE LOGIC ===========================
+        # commit the processed batch across all assigned partitions
+        if done:
+            for part in consumer.commit(asynchronous=False):
+                if part.error:
+                    raise KafkaException(part.error)
 
     consumer.close()
     print(f"[{POD}] stopped", flush=True)
