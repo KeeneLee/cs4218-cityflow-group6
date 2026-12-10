@@ -33,7 +33,7 @@ spec:
         - name: ocir-secret
       containers:
         - name: lag-sampler
-          image: ord.ocir.io/axfjmzzptl5d/4218-team6/processor:d2
+          image: ord.ocir.io/axfjmzzptl5d/4218-team6/processor:batch-e1-2ede3ca
           imagePullPolicy: IfNotPresent
           command: ["python", "-u", "/scripts/lag_sampler.py"]
           env:

@@ -1,5 +1,5 @@
-# CityFlow MapReduce job (R6). Runs once, uploads the hourly report, and stops.
-# The Secret cityflow-mapreduce-pars is made from the command line (see mapreduce/RUNBOOK.md). Never commit it.
+# CityFlow MapReduce job: hourly trips and fares, and the ten busiest routes
+# cityflow-mapreduce-pars supplies INPUT_PAR_URL and RESULTS_PAR_URL
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -25,7 +25,7 @@ spec:
         - name: ocir-secret
       containers:
         - name: mapreduce
-          image: ord.ocir.io/axfjmzzptl5d/4218-team6/mapreduce:d2
+          image: ord.ocir.io/axfjmzzptl5d/4218-team6/mapreduce:final
           envFrom:
             - configMapRef:
                 name: cityflow-mapreduce-config

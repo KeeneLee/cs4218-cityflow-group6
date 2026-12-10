@@ -1,5 +1,7 @@
 # Autoscaling and E1/E2 runs
 
+The [final experiment results](results/README.md) include both trials of each measured setting and the commands to repeat them.
+
 AI-assisted boilerplate (Claude): `k8s/processor-hpa.yaml`, `k8s/lag-sampler.yaml`, `experiments/lag_sampler.py` and `experiments/run_experiment.sh`. List them in the report's AI disclosure. The analysis of the results is ours to write.
 
 Run everything from the repository root in Cloud Shell, with the OKE cluster connected and the node pool at 3 nodes.

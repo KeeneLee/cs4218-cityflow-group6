@@ -32,8 +32,8 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: zone-processor
-          image: ord.ocir.io/axfjmzzptl5d/4218-team6/processor:d2
-          imagePullPolicy: Always   # pick up a rebuilt :d2 on every restart
+          image: ord.ocir.io/axfjmzzptl5d/4218-team6/processor:batch-e1-2ede3ca
+          imagePullPolicy: Always
           envFrom:
             - configMapRef: { name: cityflow-kafka }          # TOPIC
             - configMapRef: { name: zone-processor-config }   # KAFKA_GROUP, REDIS_*, DEDUP_TTL
